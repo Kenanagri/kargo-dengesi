@@ -2,8 +2,6 @@ name: Build Android APK
 
 on:
   push:
-    branches: [main, master]
-    tags: ["v*"]
   workflow_dispatch:
 
 permissions:
@@ -17,56 +15,96 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
           node-version: "22"
 
-      - name: Setup Java 17
+      - name: Setup Java 21 (Temurin)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: "17"
+          java-version: "21"
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install web dependencies & build dist/
+      - name: Prepare Android SDK (API 35)
         run: |
-          npm install --no-audit --no-fund --legacy-peer-deps
-          npm run build
-
-      - name: Generate Android project with Capacitor
-        run: |
-          npm install --no-save --no-audit --no-fund --legacy-peer-deps @capacitor/core@6 @capacitor/cli@6 @capacitor/android@6
-          if [ ! -d "android" ]; then
-            npx cap add android
+          SDK_DIR="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          if [ -z "$SDK_DIR" ] || [ ! -d "$SDK_DIR" ]; then
+            SDK_DIR="/usr/local/lib/android/sdk"
           fi
+          echo "ANDROID_HOME=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_DIR" >> "$GITHUB_ENV"
+          echo "Using Android SDK at: $SDK_DIR"
+
+          SDKMANAGER=""
+          for candidate in \
+            "$SDK_DIR/cmdline-tools/latest/bin/sdkmanager" \
+            "$SDK_DIR/cmdline-tools/bin/sdkmanager" \
+            "$SDK_DIR/tools/bin/sdkmanager"; do
+            if [ -x "$candidate" ]; then
+              SDKMANAGER="$candidate"
+              break
+            fi
+          done
+
+          if [ -n "$SDKMANAGER" ]; then
+            yes | "$SDKMANAGER" --licenses > /dev/null 2>&1 || true
+            if [ ! -d "$SDK_DIR/platforms/android-35" ] || [ ! -d "$SDK_DIR/build-tools/35.0.0" ]; then
+              "$SDKMANAGER" "platforms;android-35" "build-tools;35.0.0" "platform-tools"
+            fi
+          fi
+
+      - name: Prepare isolated Capacitor 7 project from index.html
+        run: |
+          rm -rf /tmp/cap-app
+          mkdir -p /tmp/cap-app/www
+          cp index.html /tmp/cap-app/www/index.html
+
+          cat > /tmp/cap-app/capacitor.config.json << 'EOF'
+          {
+            "appId": "com.kargodengesi.dagyolu",
+            "appName": "Kargo Dengesi",
+            "webDir": "www",
+            "android": {
+              "backgroundColor": "#2b2118",
+              "allowMixedContent": false
+            }
+          }
+          EOF
+
+          cd /tmp/cap-app
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap add android
           npx cap sync android
+          echo "sdk.dir=$ANDROID_HOME" > android/local.properties
 
       - name: Build Debug APK
-        working-directory: android
+        working-directory: /tmp/cap-app/android
         run: |
           chmod +x gradlew
-          ./gradlew assembleDebug --no-daemon
+          ./gradlew assembleDebug --no-daemon --stacktrace
 
-      - name: Copy APK artifact
+      - name: Copy APK to workspace
         run: |
-          cp android/app/build/outputs/apk/debug/app-debug.apk kargo-dengesi-debug.apk
+          cp /tmp/cap-app/android/app/build/outputs/apk/debug/app-debug.apk ./kargo-dengesi-debug.apk
+          ls -lh ./kargo-dengesi-debug.apk
 
       - name: Upload APK as Workflow Artifact
         uses: actions/upload-artifact@v4
         with:
           name: kargo-dengesi-apk
           path: kargo-dengesi-debug.apk
+          if-no-files-found: error
           retention-days: 30
 
-      - name: Publish Release (on tag or manual run)
-        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+      - name: Publish APK to GitHub Releases
         uses: softprops/action-gh-release@v2
+        continue-on-error: true
         with:
           tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'latest-apk' }}
           name: Kargo Dengesi Android APK
+          body: "Otomatik derlenen Kargo Dengesi: Dağ Yolu Android APK dosyası."
           files: kargo-dengesi-debug.apk
           draft: false
           prerelease: false
