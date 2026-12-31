@@ -1,0 +1,9 @@
+{
+  "appId": "com.kargodengesi.dagyolu",
+  "appName": "Kargo Dengesi",
+  "webDir": "dist",
+  "android": {
+    "backgroundColor": "#2b2118",
+    "allowMixedContent": false
+  }
+}

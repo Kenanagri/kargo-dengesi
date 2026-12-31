@@ -1,0 +1,6 @@
+{
+  "name": "Kargo Dengesi: Dağ Yolu",
+  "description": "3D fizik tabanlı arazi sürüş ve kargo dengesi oyunu. Hassas yükleri bozuk toprak dağ yolunda ve dik rampalarda güvenle hedefe ulaştırın.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
